@@ -24,7 +24,7 @@ jobs:
     name: Check inputs
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check branch, tag and versions
         env:
           TAG: ${{ inputs.tag }}
@@ -66,7 +66,7 @@ jobs:
             os: macos-14
             musl: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -89,10 +89,10 @@ jobs:
           asset="dist/pinentry-tern-${{ matrix.target }}"
           cp "target/${{ matrix.target }}/release/pinentry-tern" "$asset"
           strip "$asset"
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/pinentry-tern-${{ matrix.target }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pinentry-tern-${{ matrix.target }}
           path: dist/pinentry-tern-${{ matrix.target }}
@@ -109,7 +109,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
