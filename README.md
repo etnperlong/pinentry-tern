@@ -1,38 +1,51 @@
 # pinentry-tern
 
-A GnuPG pinentry that renders the passphrase prompt as a native Tern dialog
-instead of a TUI popup or a toolkit window. When gpg-agent asks for a
-passphrase and the request comes from a Tern pane, `pinentry-tern` opens a new
-Tern pane beside that one and shows a passphrase dialog there. When no Tern
-viewer is attached it execs the previous pinentry, so gpg keeps working
-exactly as before.
+[![CI](https://img.shields.io/github/actions/workflow/status/etnperlong/pinentry-tern/ci.yml?branch=main&label=CI)](https://github.com/etnperlong/pinentry-tern/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/etnperlong/pinentry-tern)](https://github.com/etnperlong/pinentry-tern/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey)](#requirements)
+[![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](https://www.rust-lang.org)
 
-```mermaid
-flowchart LR
-    G[gpg / gpg-agent] -- Assuan on stdio --> P[pinentry-tern]
-    P -- Tern attached --> T[new Tern pane]
-    T --> D[passphrase dialog]
-    D -- typed value over a private socket --> P
-    P -- passphrase --> G
-    P -- no Tern --> F[fallback pinentry]
-```
+A GnuPG pinentry that asks for your passphrase in a native
+[Tern](https://stencil.so) dialog. When gpg-agent needs a passphrase, a new
+pane opens beside the one that asked, shows which key is being unlocked and
+how long it stays cached, and closes once you confirm or deny. Without Tern,
+your previous pinentry runs as before.
 
-The binary is a single static executable (musl on Linux, system libc on
-macOS). Windows is not supported.
+It works when nothing has a terminal to prompt on, such as a coding agent
+signing commits in a Tern pane.
 
 ## Requirements
 
-- GnuPG 2.2 or newer (`gpg-agent`).
-- [Tern](https://stencil.so) with `tern` on `PATH` for the in-pane dialog.
-- Linux (x86_64, aarch64) or macOS (Intel, Apple silicon).
-- A Rust toolchain (1.88+) only if you build from source.
+- Linux (x86_64, aarch64) or macOS (Intel, Apple silicon)
+- GnuPG 2.2 or newer
+- Tern, attached to the machine where gpg-agent runs
 
 ## Install
 
-### From a release binary
+Install the Tern plugin:
+
+```sh
+tern plugin install github.com/etnperlong/pinentry-tern/plugin
+```
+
+Then run **pinentry-tern: Settings** from the command palette, click
+**Download**, then **Install**. The plugin places the binary in
+`~/.local/bin/pinentry-tern` and points gpg-agent at it. In shells opened
+after that, it also tells the dialog which pane asked, so the dialog opens
+next to that pane.
+
+<details>
+<summary>Alternative: release binary</summary>
 
 Download the asset for your platform from
-[Releases](https://github.com/etnperlong/pinentry-tern/releases):
+[Releases](https://github.com/etnperlong/pinentry-tern/releases/latest),
+rename it to `pinentry-tern`, make it executable, and put it on your `PATH`
+(for example `~/.local/bin`). Then run:
+
+```sh
+pinentry-tern install
+```
 
 | Platform | Asset |
 | --- | --- |
@@ -41,148 +54,165 @@ Download the asset for your platform from
 | macOS Intel | `pinentry-tern-x86_64-apple-darwin` |
 | macOS Apple silicon | `pinentry-tern-aarch64-apple-darwin` |
 
-```sh
-VERSION=0.1.0
-TARGET=x86_64-unknown-linux-musl   # or aarch64-unknown-linux-musl, x86_64-apple-darwin, aarch64-apple-darwin
-BASE="https://github.com/etnperlong/pinentry-tern/releases/download/v$VERSION"
+</details>
 
-curl -fLO "$BASE/pinentry-tern-$TARGET"
-curl -fLO "$BASE/SHA256SUMS"
-grep " pinentry-tern-$TARGET\$" SHA256SUMS | sha256sum -c -
-# macOS has no sha256sum; use: grep ... | shasum -a 256 -c -
-gh attestation verify "pinentry-tern-$TARGET" --repo etnperlong/pinentry-tern
-
-mkdir -p ~/.local/bin
-chmod +x "pinentry-tern-$TARGET"
-mv "pinentry-tern-$TARGET" ~/.local/bin/pinentry-tern
-```
-
-`gh attestation verify` needs the GitHub CLI; it checks the build provenance
-GitHub Actions signs for every released binary.
-
-### With cargo
+<details>
+<summary>Alternative: cargo</summary>
 
 ```sh
 cargo install --git https://github.com/etnperlong/pinentry-tern
-```
-
-The binary lands in `~/.cargo/bin/pinentry-tern`; use that path in the
-`gpg-agent.conf` block below.
-
-### Through the Tern plugin
-
-The plugin in [`plugin/`](plugin) downloads the pinned release asset for the
-running machine into `~/.local/bin` and verifies it against the SHA-256 in
-`plugin/pins.json`:
-
-```sh
-tern plugin install github.com/etnperlong/pinentry-tern/plugin
-```
-
-Then run the palette command **pinentry-tern: Settings** (block kind
-`pinentry-tern.settings`). Its **Download v<version>** button fetches the
-release binary for the current machine, checks it against the pinned
-SHA-256, and installs it to `~/.local/bin/pinentry-tern`; nothing is fetched
-until you click. **Install** and **Uninstall** wrap the CLI steps below, and
-**Refresh** re-reads the local state.
-
-The plugin's host half sets `PINENTRY_USER_DATA=tern-pane:<pane>` on every
-new shell pane (unless the inherited environment already has a non-empty
-one), which tells the pinentry which block to split beside.
-
-## Setup
-
-```sh
 pinentry-tern install
 ```
 
-`install` points the `pinentry-program` in `~/.gnupg/gpg-agent.conf` at this
-binary's absolute path. It asks `[y/N]` first; `-y` skips the prompt, and
-without a TTY it refuses unless `-y` is given. The original file is backed up
-once to `gpg-agent.conf.pinentry-tern.bak`, only the marked lines are
-rewritten, and `gpgconf --reload gpg-agent` runs at the end — that may clear
-passphrases the agent had cached. Running it again when already installed
-prints "already installed" and exits 0.
+</details>
+
+`pinentry-tern install` backs up `gpg-agent.conf`, points it at the binary,
+and reloads gpg-agent, which may clear passphrases it had cached. Add `-y` to
+skip the confirmation.
+
+## Usage
+
+Use gpg as usual. The next time gpg-agent asks for a passphrase, the dialog
+opens in Tern:
 
 ```sh
-pinentry-tern status          # human-readable
-pinentry-tern status --json   # for scripts
+git commit -S -m "Signed from anywhere in Tern"
 ```
 
-`status` reports the homedir, config path, whether the effective
-`pinentry-program` is this binary, the fallback pinentry, the `tern` binary,
-and the agent's cache settings. Fields may be `null` when unknown.
+Type the passphrase and press Enter to confirm, or Escape to deny.
 
 ```sh
-pinentry-tern uninstall
+pinentry-tern status     # what gpg-agent uses and how long passphrases stay cached
+pinentry-tern uninstall  # restore the previous pinentry
 ```
 
-`uninstall` removes the marked block and restores the previously active
-`pinentry-program` line, then reloads gpg-agent. It exits 0 when nothing was
-installed.
+## Technical details
 
-## gpg-agent.conf
+### How it works
+
+```mermaid
+flowchart LR
+    G[gpg-agent] -- Assuan on stdio --> P[pinentry-tern]
+    P -- Tern attached --> T[new Tern pane]
+    T --> D[dialog]
+    D -- passphrase over a private socket --> P
+    P -- passphrase --> G
+    P -- no Tern --> F[previous pinentry]
+```
+
+gpg-agent starts `pinentry-tern` as its pinentry. If a person has a Tern
+window, web or phone client attached, it opens a pane with `tern split`, which
+runs the dialog and draws it with the Tern Surface Protocol. The dialog
+returns the passphrase over a Unix socket in a directory only you can enter.
+A wrong passphrase shows the error in the same pane.
+
+### gpg-agent.conf
 
 `install` writes:
 
 ```conf
 #pinentry-tern# pinentry-program /usr/bin/pinentry-gtk
 # BEGIN pinentry-tern
-pinentry-program /home/u/.local/bin/pinentry-tern
+pinentry-program /home/you/.local/bin/pinentry-tern
 # END pinentry-tern
 ```
 
-Each `pinentry-program` line it replaces is kept, commented, with the
-`#pinentry-tern# ` prefix; the last one is the fallback used outside Tern.
-Editing the block by hand works too — keep the two marker lines.
+Every `pinentry-program` line it replaces stays in the file, commented out
+with the `#pinentry-tern# ` prefix, and the last of them is the fallback.
+`uninstall` removes the block and restores those lines. The original file is
+backed up once to `gpg-agent.conf.pinentry-tern.bak`.
 
-## How the pane is chosen
+### How the pane is chosen
 
-gpg forwards `PINENTRY_USER_DATA` from the requesting shell to gpg-agent and
-from there to the pinentry. The Tern plugin fills it with the requesting
-pane's id, so the dialog splits beside that pane; without the hint the
-dialog opens next to the focused pane. The hint is untrusted: a stale or
-forged pane id falls back to the focused pane.
+The plugin sets `PINENTRY_USER_DATA=tern-pane:<id>` in every new Tern shell,
+unless you set that variable yourself. gpg passes it through gpg-agent to the
+pinentry, which splits beside that pane. Without the hint, or when the pane
+no longer exists, the dialog opens beside the focused pane. The hint only
+decides placement.
 
-## Security notes
+### Outside Tern
 
-- The passphrase never enters the Tern surface document. The dialog's field
-  renders bullets only; the typed value is sent straight to the pinentry
-  process over the dialog's private socket.
-- `CONFIRM` requests are denied without asking. Any process running as you
-  can send Tern input (`tern send`) and forge a click, so a confirmation
-  dialog cannot prove you approved anything. `MESSAGE` requests are shown.
-- Processes with your user id are not a security boundary toward each other.
-  The same is true of any pinentry: a program that can read your session can
-  keylog it.
-- The binary lives in a user-writable path (`~/.local/bin`) by design. It
-  runs unprivileged and needs no setuid bit; keep the directory writable only
-  by you.
+When no Tern client is attached, `pinentry-tern` runs the fallback pinentry
+with the same arguments: the last `pinentry-program` that was active before
+`install`, else the system's `pinentry`. SSH sessions without Tern, and
+machines where Tern isn't running, behave as they did before.
 
-## Outside Tern
+### Security notes
 
-If no Tern viewer is attached, or the dialog cannot be created, the binary
-execs the fallback pinentry (the last `pinentry-program` that was active
-before `install`) with the same arguments. SSH sessions, sudo, and remote
-gpg calls therefore behave as they did before.
+- The passphrase never enters the Tern surface document, which the session
+  daemon replays to every window and `tern capture` can read. The field shows
+  bullets only.
+- `CONFIRM` requests are always denied. Any process running as you can send
+  Tern input with `tern send` and click a button, so a yes/no answer proves
+  nothing. A wrong click on a passphrase dialog is harmless, since the
+  passphrase is still required. `MESSAGE` notices are shown.
+- Processes running as the same user are not a security boundary, with this
+  or any other pinentry. The binary disables core dumps and, on Linux,
+  same-user ptrace.
+- The binary lives in a user-writable path by design. Keep that directory
+  writable only by you.
 
-## Release process
+## Develop
 
-1. Bump `version` in `Cargo.toml` and the matching version in
-   `plugin/plugin.toml` (CI fails when they differ), commit and push to `main`.
-2. Run the **Release** workflow on `main` from the Actions tab with the tag,
-   for example `v0.2.0`. Don't create the tag yourself.
-3. The workflow checks the tag and both versions, builds the four binaries,
-   strips them, attests their provenance, and uploads them with `SHA256SUMS`
-   to a draft release.
-4. It then commits `plugin/pins.json` with the new version, download base and
-   hashes to `main` through the GitHub API (signed by GitHub, shown as
-   Verified). The commit fails rather than races when `main` moved during the
-   build; run the workflow again.
-5. Finally it publishes the release, which creates the tag on the pins commit.
-   The tag is unsigned. The tagged tree differs from the built one only in
-   `plugin/pins.json`, so a checkout of the tag carries pins that match its
-   binaries.
+### Set up
+
+Fork the repository, then:
+
+```sh
+git clone https://github.com/<you>/pinentry-tern
+cd pinentry-tern
+```
+
+You need a Rust toolchain (1.88+), GnuPG, and Tern for the dialog.
+
+### Check and test
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+To try a build against gpg without touching your own keyring, use a scratch
+GnuPG home:
+
+```sh
+cargo build
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --pinentry-mode loopback --passphrase test --quick-gen-key 'Test <test@example.invalid>' ed25519 sign never
+target/debug/pinentry-tern install -y
+echo hello | gpg --clearsign   # the dialog opens in Tern; the passphrase is "test"
+gpgconf --kill gpg-agent && rm -rf "$GNUPGHOME" && unset GNUPGHOME   # when done
+```
+
+Static Linux binaries build with the musl target:
+
+```sh
+rustup target add x86_64-unknown-linux-musl   # Debian/Ubuntu also need: apt install musl-tools
+cargo build --release --target x86_64-unknown-linux-musl
+```
+
+For the plugin, `tern plugin link plugin` loads it from your checkout and
+reloads it on every save, and `tern plugin types plugin` writes
+`plugin/tern.d.luau` for luau-lsp.
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org).
+
+### Release
+
+1. Bump `version` in `Cargo.toml` and `plugin/plugin.toml` (CI fails when they
+   differ), then commit and push to `main`.
+2. In the Actions tab, run the **Release** workflow on `main` with the new
+   tag, for example `v0.2.0`. Don't create the tag yourself.
+
+The workflow checks the tag and both versions, builds the four binaries,
+attests their provenance, and uploads them with `SHA256SUMS` to a draft
+release. It then commits `plugin/pins.json` with the new hashes to `main`
+through the GitHub API (signed by GitHub, so it shows as Verified), and
+publishes the release, which creates the tag on that commit. The tag is
+unsigned. The pins commit fails if `main` moved during the build; run the
+workflow again. The tagged tree differs from the built one only in
+`plugin/pins.json`.
 
 ## License
 
