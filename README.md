@@ -15,6 +15,11 @@ your previous pinentry runs as before.
 It works when nothing has a terminal to prompt on, such as a coding agent
 signing commits in a Tern pane.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dialog-dark.png">
+  <img src="docs/dialog-light.png" width="720" alt="The pinentry-tern dialog in a Tern pane: a centered card asking for a test key's passphrase, with the requesting pane, the keygrip, the cache expiry, and Deny and Confirm buttons">
+</picture>
+
 ## Requirements
 
 - Linux (x86_64, aarch64) or macOS (Intel, Apple silicon)
