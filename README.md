@@ -157,6 +157,11 @@ machines where Tern isn't running, behave as they did before.
 - The binary lives in a user-writable path by design. Keep that directory
   writable only by you.
 
+## Roadmap
+
+- [ ] Windows support
+- [ ] OpenPGP hardware tokens, such as YubiKey 5 and other OpenPGP smart cards
+
 ## Develop
 
 ### Set up
