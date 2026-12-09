@@ -1,0 +1,144 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+            musl: true
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+            musl: true
+          - target: x86_64-apple-darwin
+            os: macos-14
+            musl: false
+          - target: aarch64-apple-darwin
+            os: macos-14
+            musl: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Install musl tools
+        if: matrix.musl
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Check tag matches Cargo.toml version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match Cargo.toml version v$version" >&2
+            exit 1
+          fi
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Prepare asset
+        run: |
+          mkdir -p dist
+          asset="dist/pinentry-tern-${{ matrix.target }}"
+          cp "target/${{ matrix.target }}/release/pinentry-tern" "$asset"
+          strip "$asset"
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/pinentry-tern-${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pinentry-tern-${{ matrix.target }}
+          path: dist/pinentry-tern-${{ matrix.target }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: sha256sum pinentry-tern-* > SHA256SUMS
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --generate-notes \
+            dist/pinentry-tern-* dist/SHA256SUMS
+
+  # The tag is pushed before CI builds the binaries, so the hashes pins.json
+  # needs exist only after `build` finished. `pin` therefore runs after
+  # `publish` and commits the pins to main, where the plugin reads them; it
+  # cannot run as part of the tagged commit itself.
+  pin:
+    name: Pin plugin to release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Rewrite plugin/pins.json from SHA256SUMS
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          base="https://github.com/${{ github.repository }}/releases/download/${TAG}/"
+          jq -n --arg version "$version" --arg base "$base" \
+            --rawfile sums dist/SHA256SUMS '
+              {version: $version, base: $base,
+               assets: ($sums
+                 | split("\n")
+                 | map(select(length > 0))
+                 | map(split("  ") | {key: (.[1] | sub("^pinentry-tern-"; "")), value: .[0]})
+                 | from_entries)}
+            ' > plugin/pins.json
+      - name: Commit and push
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add plugin/pins.json
+          if git diff --cached --quiet; then
+            echo "pins already up to date"
+            exit 0
+          fi
+          git commit -m "chore(release): pin plugin to $TAG binaries"
+          git push origin HEAD:main
