@@ -169,13 +169,20 @@ gpg calls therefore behave as they did before.
 ## Release process
 
 1. Bump `version` in `Cargo.toml` and the matching version in
-   `plugin/plugin.toml`; CI fails when they differ.
-2. Commit, tag `vX.Y.Z`, push the tag.
-3. The release workflow builds the four binaries, strips them, attests their
-   provenance, and publishes them with `SHA256SUMS`.
-4. A follow-up job rewrites `plugin/pins.json` on `main` with the new version,
-   download base, and hashes — the hashes only exist after the build, which is
-   why the pins land in a separate commit after the tag.
+   `plugin/plugin.toml` (CI fails when they differ), commit and push to `main`.
+2. Run the **Release** workflow on `main` from the Actions tab with the tag,
+   for example `v0.2.0`. Don't create the tag yourself.
+3. The workflow checks the tag and both versions, builds the four binaries,
+   strips them, attests their provenance, and uploads them with `SHA256SUMS`
+   to a draft release.
+4. It then commits `plugin/pins.json` with the new version, download base and
+   hashes to `main` through the GitHub API (signed by GitHub, shown as
+   Verified). The commit fails rather than races when `main` moved during the
+   build; run the workflow again.
+5. Finally it publishes the release, which creates the tag on the pins commit.
+   The tag is unsigned. The tagged tree differs from the built one only in
+   `plugin/pins.json`, so a checkout of the tag carries pins that match its
+   binaries.
 
 ## License
 

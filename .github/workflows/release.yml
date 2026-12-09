@@ -1,19 +1,49 @@
 name: Release
 
+# Run by hand on main with the new tag. The binaries are built first, their
+# hashes go into plugin/pins.json in a commit on top of the built one, and the
+# tag is created on that commit, so the tagged tree carries pins that match
+# the released binaries. Built and tagged commits differ only in pins.json.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, such as v0.2.0 (must match Cargo.toml and plugin/plugin.toml)
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
+  check:
+    name: Check inputs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check branch, tag and versions
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          [ "$GITHUB_REF" = refs/heads/main ] || fail "run the release from main, not $GITHUB_REF"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || fail "tag $TAG is not vX.Y.Z"
+          cargo_version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          plugin_version=$(python3 -c 'import tomllib; print(tomllib.load(open("plugin/plugin.toml", "rb"))["version"])')
+          [ "v$cargo_version" = "$TAG" ] || fail "Cargo.toml is at v$cargo_version, not $TAG"
+          [ "v$plugin_version" = "$TAG" ] || fail "plugin/plugin.toml is at v$plugin_version, not $TAG"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            fail "tag $TAG already exists"
+          fi
+
   build:
     name: Build ${{ matrix.target }}
+    needs: check
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -46,13 +76,6 @@ jobs:
       - name: Install musl tools
         if: matrix.musl
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - name: Check tag matches Cargo.toml version
-        run: |
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "tag $GITHUB_REF_NAME does not match Cargo.toml version v$version" >&2
-            exit 1
-          fi
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Prepare asset
         run: |
@@ -70,12 +93,15 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish release
+    name: Pin and publish
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: read
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -84,43 +110,18 @@ jobs:
       - name: Write SHA256SUMS
         working-directory: dist
         run: sha256sum pinentry-tern-* > SHA256SUMS
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # A draft creates no tag yet, so plugin users can't see a release whose
+      # pins are not on main; a rerun replaces a draft left by a failed run.
+      - name: Create draft release
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --verify-tag \
-            --generate-notes \
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" --draft --title "$TAG" --target "$GITHUB_SHA" --generate-notes \
             dist/pinentry-tern-* dist/SHA256SUMS
-
-  # The tag is pushed before CI builds the binaries, so the hashes pins.json
-  # needs exist only after `build` finished. `pin` therefore runs after
-  # `publish` and commits the pins to main, where the plugin reads them; it
-  # cannot run as part of the tagged commit itself.
-  pin:
-    name: Pin plugin to release
-    needs: publish
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Rewrite plugin/pins.json from SHA256SUMS
-        env:
-          TAG: ${{ github.ref_name }}
+      - name: Write plugin/pins.json
         run: |
-          version="${TAG#v}"
-          base="https://github.com/${{ github.repository }}/releases/download/${TAG}/"
-          jq -n --arg version "$version" --arg base "$base" \
+          jq -n --arg version "${TAG#v}" --arg base "https://github.com/$GH_REPO/releases/download/$TAG/" \
             --rawfile sums dist/SHA256SUMS '
               {version: $version, base: $base,
                assets: ($sums
@@ -128,17 +129,26 @@ jobs:
                  | map(select(length > 0))
                  | map(split("  ") | {key: (.[1] | sub("^pinentry-tern-"; "")), value: .[0]})
                  | from_entries)}
-            ' > plugin/pins.json
-      - name: Commit and push
-        env:
-          TAG: ${{ github.ref_name }}
+            ' > pins.json
+          cat pins.json
+      # createCommitOnBranch commits as github-actions[bot] with GitHub's
+      # signature (shown as Verified), and expectedHeadOid makes it fail
+      # instead of racing when main moved since the build started.
+      - name: Commit pins to main
+        id: pins
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add plugin/pins.json
-          if git diff --cached --quiet; then
-            echo "pins already up to date"
-            exit 0
-          fi
-          git commit -m "chore(release): pin plugin to $TAG binaries"
-          git push origin HEAD:main
+          jq -n --arg repo "$GH_REPO" --arg head "$GITHUB_SHA" --arg tag "$TAG" \
+            --arg contents "$(base64 -w0 pins.json)" '{
+              query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+              variables: {input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: "main"},
+                expectedHeadOid: $head,
+                message: {headline: ("chore(release): pin plugin to " + $tag + " binaries")},
+                fileChanges: {additions: [{path: "plugin/pins.json", contents: $contents}]}
+              }}
+            }' > request.json
+          oid=$(gh api graphql --input request.json --jq .data.createCommitOnBranch.commit.oid)
+          [ -n "$oid" ] || { echo "::error::could not commit the pins (did main move?)"; exit 1; }
+          echo "oid=$oid" >> "$GITHUB_OUTPUT"
+      - name: Publish release and create the tag
+        run: gh release edit "$TAG" --draft=false --target "${{ steps.pins.outputs.oid }}"
