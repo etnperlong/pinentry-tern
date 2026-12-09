@@ -80,7 +80,13 @@ impl Channel {
 	/// The next message: `Ok(None)` at the end of the stream, `TimedOut`
 	/// after `timeout`.
 	pub fn recv(&mut self, timeout: Option<Duration>) -> io::Result<Option<Value>> {
-		self.reader.get_ref().set_read_timeout(timeout)?;
+		// macOS refuses socket options once the peer has hung up (EINVAL);
+		// the read below then sees the end of the stream.
+		if let Err(err) = self.reader.get_ref().set_read_timeout(timeout)
+			&& err.kind() != io::ErrorKind::InvalidInput
+		{
+			return Err(err);
+		}
 		let mut line = Zeroizing::new(String::new());
 		match self.reader.read_line(&mut line) {
 			Ok(0) => Ok(None),
