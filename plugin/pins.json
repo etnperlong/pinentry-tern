@@ -1,5 +1,10 @@
 {
-  "version": null,
-  "base": null,
-  "assets": {}
+  "version": "0.1.0",
+  "base": "https://github.com/etnperlong/pinentry-tern/releases/download/v0.1.0/",
+  "assets": {
+    "aarch64-apple-darwin": "6d938d8a760e51bd38e8527c9b11fad600bd526a36507415163fe2cc8fd2287f",
+    "aarch64-unknown-linux-musl": "ae128527f70fac0e441b01be5acc6866b16cc77a9520d6fb39c4db5496870496",
+    "x86_64-apple-darwin": "fb834ac0b737646f91f12bc816d73fa3b9023a0e800eb26a91498b686a0c4cf7",
+    "x86_64-unknown-linux-musl": "755869a5c7506345a24367bbd8f8dc3de4c188658733591568c5df71b5161fd2"
+  }
 }
