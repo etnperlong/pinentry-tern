@@ -7,7 +7,7 @@
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](https://www.rust-lang.org)
 
 A GnuPG pinentry that asks for your passphrase in a native
-[Tern](https://stencil.so) dialog. When gpg-agent needs a passphrase, a new
+[Tern](https://stencil.so/tern) dialog. When gpg-agent needs a passphrase, a new
 pane opens beside the one that asked, shows which key is being unlocked and
 how long it stays cached, and closes once you confirm or deny. Without Tern,
 your previous pinentry runs as before.
@@ -24,7 +24,7 @@ signing commits in a Tern pane.
 
 - Linux (x86_64, aarch64) or macOS (Intel, Apple silicon)
 - GnuPG 2.2 or newer
-- Tern, attached to the machine where gpg-agent runs
+- Tern ([stencil.so/tern](https://stencil.so/tern)), attached to the machine where gpg-agent runs
 
 ## Install
 
