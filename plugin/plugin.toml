@@ -1,0 +1,13 @@
+schema = 1
+id = "pinentry-tern"
+name = "pinentry-tern"
+version = "0.1.0"
+description = "A GnuPG pinentry that asks for passphrases in a Tern pane."
+icon = "terminal"
+host = "host.luau"
+window = "window.luau"
+
+[[blocks]]
+id = "settings"
+title = "pinentry-tern Settings"
+icon = "terminal"
