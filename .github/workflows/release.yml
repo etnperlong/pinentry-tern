@@ -77,6 +77,12 @@ jobs:
         if: matrix.musl
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Assert static linking
+        if: matrix.musl
+        run: |
+          out=$(file "target/${{ matrix.target }}/release/pinentry-tern")
+          echo "$out"
+          grep -Eq 'statically linked|static-pie linked' <<< "$out"
       - name: Prepare asset
         run: |
           mkdir -p dist
