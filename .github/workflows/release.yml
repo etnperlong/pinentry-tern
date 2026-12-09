@@ -60,10 +60,10 @@ jobs:
             os: ubuntu-26.04-arm
             musl: true
           - target: x86_64-apple-darwin
-            os: macos-14
+            os: macos-26-intel
             musl: false
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-26
             musl: false
     steps:
       - uses: actions/checkout@v7
